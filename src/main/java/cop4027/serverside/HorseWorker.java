@@ -34,9 +34,9 @@ public class HorseWorker extends Thread {
 					e.printStackTrace();
 				}
 			}
-			endTime = System.currentTimeMillis();
 			flag.requestStop();
 		}
+		endTime = System.currentTimeMillis();
 	}
 	
 	public int getCounter() { return counter; }

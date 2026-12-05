@@ -35,6 +35,17 @@ public class RaceEvent {
 		for (int i = 0; i < 6; i++) {
 			horses[i].start();
 		}
+		while (getWinningHorse() == -1) {
+			for (int i = 0; i < 6; i++) {
+				System.out.println("Horse #" + (i + 1) + "is at" + horses[i].getCounter());
+			}
+			try {
+				Thread.sleep(1000);
+			} catch (InterruptedException e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		}
 	}
 	
 	public int getWinningHorse() {

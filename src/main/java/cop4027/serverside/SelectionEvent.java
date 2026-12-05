@@ -1,6 +1,7 @@
 package cop4027.serverside;
 
 import java.util.concurrent.atomic.*;
+import java.util.Arrays;
 
 /**
  * Selection Event is initialized
@@ -22,11 +23,9 @@ public class SelectionEvent {
 	
 	public SelectionEvent() {
 		allowSelection = true;
-		counter = 20;
+		counter = 5;
 		horses = new AtomicInteger[6];
-		for (int i = 0; i < 6; i++) {
-			horses[i].set(-1);
-		}
+		Arrays.setAll(horses, i -> new AtomicInteger(-1));
 	}
 	
 	public void setClientHorse(int clientNumber, int horseNumber) {
@@ -48,6 +47,8 @@ public class SelectionEvent {
 		while (counter > 0) {
 			try {
 				Thread.sleep(1000);
+				counter--;
+				System.out.println(counter);
 			} catch (InterruptedException e) {
 				// TODO Auto-generated catch block
 				e.printStackTrace();
