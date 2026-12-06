@@ -31,17 +31,29 @@ public class RaceEvent {
 		horses[horseNumber].setClientNumber(clientNumber);
 	}
 	
-	public void start() {
+	public synchronized void start() {
 		for (int i = 0; i < 6; i++) {
 			horses[i].start();
 		}
+		notifyAll();
+//		while (getWinningHorse() == -1) {
+//			for (int i = 0; i < 6; i++) {
+//				System.out.println("Horse #" + (i + 1) + "is at" + horses[i].getCounter());
+//			}
+//			try {
+//				Thread.sleep(1000);
+//			} catch (InterruptedException e) {
+//				// TODO Auto-generated catch block
+//				e.printStackTrace();
+//			}
+//		}
 	}
 	
 	public int getWinningHorse() {
+		long elapsed = 0;
 		for (int i = 0; i < 6; i++) {
-			if (horses[i].getCounter() >= 100) {
-				return i + 1;
-			}
+			elapsed = horses[i].getEndTime() - startTime;
+			if (elapsed > 0) { return i + 1; }
 		}
 		return -1;
 	}
@@ -61,9 +73,9 @@ public class RaceEvent {
 		int result = getWinningHorse();
 		if( result == -1) {
 			return 0;
-		} else {
+		} else 
 			return horses[result - 1].getEndTime() - startTime;
 		}
 	}
 	
-}
+
