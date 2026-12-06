@@ -11,13 +11,9 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.*;
-
-import cop4027.networking.tcp.LiveCounterServer.Client;
-import cop4027.networking.tcp.LiveCounterServer.ServerRoom;
 
 import java.util.Arrays;
 
@@ -242,7 +238,7 @@ public class Server {
         	
         	//currentPhase
         	//horse positions
-        	
+        	return "Placeholder";
         	
         }
 		
@@ -297,12 +293,12 @@ public class Server {
         }
         
         private void executeCommand(String command) {
-        	switch(command) {
-        		case "ADD" -> room.addOne();
-        		case "RESET" -> room.reset();
-        		case "QUIT" -> { return; }
-        		default -> outbox.add("ERROR");        	
-        	}
+//        	switch(command) {
+//        		case "ADD" -> room.addOne();
+//        		case "RESET" -> room.reset();
+//        		case "QUIT" -> { return; }
+//        		default -> outbox.add("ERROR");        	
+//        	}
         }
 	}
 
