@@ -23,6 +23,8 @@ public class App extends Application {
 	private Label phaseLabel;
 	private Label timerLabel;
 	private Label winnerLabel;
+	private Label selectionLabel;
+	private Label clientId;
 	
 	private int currentRound = 1;
 	private String currentPhase = "WAITING";
@@ -50,7 +52,7 @@ public class App extends Application {
         	    "-fx-text-fill: white;"
         );
         Label connectionStatus = new Label("Status: Disconnected");
-        Label clientId = new Label("Client: Not Connected");
+        clientId = new Label("Client: Not Connected");
         connectionStatus.setStyle("-fx-text-fill: #9CA3AF; -fx-font-size: 13px;");
         clientId.setStyle("-fx-text-fill: #9CA3AF; -fx-font-size: 13px;");
         
@@ -61,19 +63,21 @@ public class App extends Application {
         		if (success) {
         			connectionStatus.setText("Status: Connected");
         			clientConnection.sendMessage("CONNECT");
-        			clientConnection.startListening(message -> {
-        				Platform.runLater(() -> {
-        					handleServerMessag(message);
-        				});
-        			});
+        			clientConnection.startListening(
+        					message -> Platform.runLater(() -> {
+        						handleServerMessag(message);
+        					}),
+        					() -> Platform.runLater(() -> {
+        						connectionStatus.setText("Statust: Disconnected");
+        						clientId.setText("Client: Not Connected");
+        					})
+        			);
         		} else {
         			connectionStatus.setText("Status: Connection Failed");
         		}
         	});
         });
-        connectionThread.setDaemon(true);
-        connectionThread.start();
-        
+               
         HBox playerInfo = new HBox(20);
         playerInfo.getChildren().addAll(connectionStatus, clientId);
         
@@ -166,8 +170,8 @@ public class App extends Application {
         HBox controls = new HBox(15);
         controls.getChildren().addAll(selectHorse, watch, start, newRace);
         
-        Label selection = new Label("Your Selection: None");
-        selection.setStyle(
+        selectionLabel = new Label("Your Selection: None");
+        selectionLabel.setStyle(
         	    "-fx-text-fill: white;" +
         	    "-fx-font-size: 14px;" +
         	    "-fx-font-weight: bold;"
@@ -181,13 +185,13 @@ public class App extends Application {
         	);
         
         VBox bottom = new VBox(10);
-        bottom.getChildren().addAll(winnerLabel, selection, controls);
+        bottom.getChildren().addAll(winnerLabel, selectionLabel, controls);
         
         root.setBottom(bottom);
         
         watch.setOnAction(event -> {
         	selectedHorse[0] = -1;
-        	selection.setText("Your Selection: Watching Only");
+        	selectionLabel.setText("Your Selection: Watching Only");
         });
         
         selectHorse.setOnAction(event -> {
@@ -200,7 +204,7 @@ public class App extends Application {
         	
         	dialog.showAndWait().ifPresent(choice -> {
         		selectedHorse[0] = choice;
-        		selection.setText("Your Selection: Horse " + choice);
+        		selectionLabel.setText("Your Selection: Horse " + choice);
         	});
         	
         });
@@ -218,7 +222,7 @@ public class App extends Application {
         	
         	selectedHorse[0] = -1;
         	
-        	selection.setText("Your Selection: None");
+        	selectionLabel.setText("Your Selection: None");
         	winnerLabel.setText("Winner: Not determined");
         	
         	Alert alert = new Alert(Alert.AlertType.INFORMATION);
@@ -234,6 +238,9 @@ public class App extends Application {
         stage.setTitle("Network Horse Race");
         stage.setScene(scene);
         stage.show();
+        
+        connectionThread.setDaemon(true);
+        connectionThread.start();
     }
     
     private void updateConnectionDisplay(Label statusLabel, Label clientLabel, String status, String client) {
@@ -282,15 +289,25 @@ public class App extends Application {
     	
     	switch (parts[0]) {
 	    	case "CONNECTED":
-	    		System.out.println("Assigned Client ID: " + parts[1]);
+	    		clientId.setText("Client: " + parts[1]);
+	    		System.out.println("assigned Client ID: " + parts[1]);
 	    		break;
 	    		
 	    	case "HORSE_SELECTED":
-	    		System.out.println("Selected Horse: " + parts[1]);
+	    		int selected = Integer.parseInt(parts[1]);
+	    		updateSelectionDisplay(selectionLabel, selected);
+	    		System.out.println("Selected Horse: " + selected);
 	    		break;
 	    		
 	    	case "SELECTION_REJECTED":
 	    		System.out.println("Horse selection rejected: " + parts[1]);
+	    		
+	    		Alert rejectionAlert = new Alert(Alert.AlertType.WARNING);
+	    		rejectionAlert.setTitle("Horse selection rejected");
+	    		rejectionAlert.setHeaderText("That horse is unavailable");
+	    		rejectionAlert.setContentText("Please choose another horse.");
+	    		rejectionAlert.show();
+	    		
 	    		break;
 	    		
 	    	case "COUNTDOWN":
@@ -303,17 +320,27 @@ public class App extends Application {
 	    		phaseLabel.setText("Phase: " + currentPhase);
 	    		break;
 	    		
-	    	case "HORSE_POSITION":
+	    	case "HORSE_POSITION": {
 	    		int horseNumber = Integer.parseInt(parts[1]);
 	    		double position = Double.parseDouble(parts[2]);
 	    		
 	    		moveHorse(horseNumber, position);
 	    		break;
+	    	}
 	    		
 	    	case "RACE_FINISHED":
 	    		int winner = Integer.parseInt(parts[1]);
 	    		winnerLabel.setText("Winner: Horse " + winner);
 	    		break;
+	    		
+	    	case "HORSE_OWNER": {
+	    		int horseNumber = Integer.parseInt(parts[1]);
+	    		String owner = parts[2];
+	    		if (horseNumber >= 1 && horseNumber <= 6) {
+	    			updateHorseOwner(horseOwners[horseNumber -1], owner);
+	    		}
+	    		break;
+	    	}
 	    		
 	    	default:
 	    		System.out.println("Unkown server message: " + message);
