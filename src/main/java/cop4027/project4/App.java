@@ -343,7 +343,7 @@ public class App extends Application {
 	    	}
 	    		
 	    	default:
-	    		System.out.println("Unkown server message: " + message);
+	    		System.out.println("Unknown server message: " + message);
 	    		break;
     	}
     }

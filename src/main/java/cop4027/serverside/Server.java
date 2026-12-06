@@ -73,6 +73,9 @@ public class Server {
 				return; //TODO: some signifier that change failed
 				
 			}
+			
+			String horseUpdate;
+			
 			if(horses[horseNumber].compareAndSet(-1, clientNumber)) {
 				//check to see if client already is in other spaces
 				for (int i = 0; i < 6; i++) {
@@ -83,9 +86,20 @@ public class Server {
 						horses[i].set(-1);
 						race.setClient(-1, i);
 					}
+					
 				}
 				race.setClient(clientNumber, horseNumber);
-			}	
+				horseUpdate = "HORSE_SELECTED " + (horseNumber + 1);
+			} else {
+				horseUpdate = "SELECTION_REJECTED";
+			}
+			
+			for (Client client: clients) {
+				if (client.getID() == clientNumber) {
+					client.outbox.add(horseUpdate);
+				}
+			}
+			
 			String snapshot = state();
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
@@ -179,6 +193,9 @@ public class Server {
 			winningClient = race.getWinningClient();
 			elapsedTime = race.getElapsedTime();
 			String snapshot = state();
+			snapshot += "RACE_FINISHED " + winningHorse + "\n";
+			snapshot += "HORSE_OWNER " + winningClient + "\n";
+			snapshot += "ELAPSED_TIME " + elapsedTime + "\n";
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
             }
@@ -225,6 +242,8 @@ public class Server {
 		synchronized void join(Client client) {
             clients.add(client);
             clientCount.increment();
+            String clientAssign = "CONNECTED " + client.getID();
+            client.outbox.add(clientAssign);
             client.outbox.add(state()); // Initial snapshot precedes later updates.
         }
 
@@ -235,10 +254,11 @@ public class Server {
         
         //TODO:
         private String state() {
+        	String count = "COUNTDOWN " + counter.value() + "\n";
+        	String phase = "PHASE " + currentPhase.toString() + "\n";
+        	String positions = race.getPositions();
         	
-        	//currentPhase
-        	//horse positions
-        	return "Placeholder";
+        	return count + phase + positions;
         	
         }
 		
@@ -255,6 +275,8 @@ public class Server {
             this.socket = socket;
             this.room = room;
         }
+        
+        int getID() { return id; }
 
         void handle() {
             Thread sender = new Thread(this::sendUpdates, "counter-sender");

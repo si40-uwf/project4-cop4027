@@ -75,7 +75,20 @@ public class RaceEvent {
 			return 0;
 		} else 
 			return horses[result - 1].getEndTime() - startTime;
-		}
 	}
+	
+	public String getPositions() {
+		String output = "";
+		
+		for (int i = 0; i < 6; i++) {
+			output += "HORSE_POSITION " + (i + 1) + " " + horses[i].getCounter();
+			output += "\n";
+		}
+		
+		return output;
+	}
+}
+
+
 	
 
