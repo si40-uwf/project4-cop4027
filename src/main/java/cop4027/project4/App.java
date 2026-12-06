@@ -13,6 +13,9 @@ import javafx.scene.layout.BorderPane;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.control.ChoiceDialog;
+
+import java.util.Optional;
+
 import cop4027.clientside.ClientConnection;
 
 /**
@@ -25,6 +28,7 @@ public class App extends Application {
 	private Label winnerLabel;
 	private Label selectionLabel;
 	private Label clientId;
+	private int clientNumber = -1;
 	
 	private int currentRound = 1;
 	private String currentPhase = "WAITING";
@@ -68,8 +72,9 @@ public class App extends Application {
         						handleServerMessag(message);
         					}),
         					() -> Platform.runLater(() -> {
-        						connectionStatus.setText("Statust: Disconnected");
+        						connectionStatus.setText("Status: Disconnected");
         						clientId.setText("Client: Not Connected");
+        						clientNumber = -1;
         					})
         			);
         		} else {
@@ -195,6 +200,9 @@ public class App extends Application {
         });
         
         selectHorse.setOnAction(event -> {
+        	if (clientNumber < 0) {
+        		return;
+        	}
         	
         	ChoiceDialog<Integer> dialog = new ChoiceDialog<>(1, 1, 2, 3, 4, 5, 6);
         	
@@ -202,20 +210,25 @@ public class App extends Application {
         	dialog.setHeaderText("Choose a horse");
         	dialog.setContentText("Horse: ");
         	
-        	dialog.showAndWait().ifPresent(choice -> {
-        		selectedHorse[0] = choice;
-        		selectionLabel.setText("Your Selection: Horse " + choice);
+        	Optional<Integer> result = dialog.showAndWait();
+
+        	result.ifPresent(horseNumber -> {
+        		selectedHorse[0] = horseNumber;
+        		selectionLabel.setText("Your Selection: Horse " + horseNumber);
+        		String message = "SELECT_HORSE " + clientNumber + " " + horseNumber;
+        		System.out.println(message);
+        		clientConnection.sendMessage(message);
         	});
-        	
         });
         
         start.setOnAction(event -> {
-        	Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        	
-        	alert.setTitle("Start Race");
-        	alert.setHeaderText("Server Connection Required");
-        	alert.setContentText("The start request will be sent to the server once connected.");
-        	alert.showAndWait();
+//        	Alert alert = new Alert(Alert.AlertType.INFORMATION);
+//        	
+//        	alert.setTitle("Start Race");
+//   		alert.setHeaderText("Server Connection Required");
+//        	alert.setContentText("The start request will be sent to the server once connected.");
+//        	alert.showAndWait();
+        	clientConnection.sendMessage("START_RACE");
         });
         
         newRace.setOnAction(event -> {
@@ -225,12 +238,13 @@ public class App extends Application {
         	selectionLabel.setText("Your Selection: None");
         	winnerLabel.setText("Winner: Not determined");
         	
-        	Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        	
-        	alert.setTitle("New Race");
-        	alert.setHeaderText("Server Connection Required");
-        	alert.setContentText("A new race will be requested from the server once connected.");
-        	alert.showAndWait();
+//        	Alert alert = new Alert(Alert.AlertType.INFORMATION);
+//        	
+//        	alert.setTitle("New Race");
+//        	alert.setHeaderText("Server Connection Required");
+//        	alert.setContentText("A new race will be requested from the server once connected.");
+//        	alert.showAndWait();
+        	clientConnection.sendMessage("NEW_RACE");
         });
         
         Scene scene = new Scene(root, 1000, 700);
@@ -289,6 +303,7 @@ public class App extends Application {
     	
     	switch (parts[0]) {
 	    	case "CONNECTED":
+	    		clientNumber = Integer.parseInt(parts[1]);
 	    		clientId.setText("Client: " + parts[1]);
 	    		System.out.println("assigned Client ID: " + parts[1]);
 	    		break;
