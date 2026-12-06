@@ -11,6 +11,10 @@ public class SafeCounter {
     public synchronized void decrement() {
         value--;
     }
+    
+    public synchronized void increment() {
+    	value++;
+    }
 
     public synchronized int value() {
         return value;

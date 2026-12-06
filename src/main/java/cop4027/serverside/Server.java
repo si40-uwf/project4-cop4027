@@ -11,6 +11,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.*;
@@ -22,11 +23,14 @@ import java.util.Arrays;
 
 public class Server {
 	
+	private static AtomicInteger ID_GENERATOR = new AtomicInteger(0);
+	
 	static final class ServerRoom{
 		private enum Phase {WAITING, RUNNING, FINISHED};
 		private Phase currentPhase;
 		private final AtomicInteger[] horses;
-		SafeCounter counter;
+		private SafeCounter counter;
+		private SafeCounter clientCount;
 		private RaceEvent race;	
 		private int winningHorse;
 		private long elapsedTime;
@@ -44,7 +48,10 @@ public class Server {
 			winningHorse = -1;
 			elapsedTime = -1;
 			winningClient = -1;
-			counter = new SafeCounter();	
+			counter = new SafeCounter();
+			clientCount = new SafeCounter();
+			clientCount.setValue(0);
+			
 			String snapshot = state();
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
@@ -203,7 +210,12 @@ public class Server {
 			// RUNNING
 			startRace();
 			while (race.getWinningHorse() == -1) {
-				wait();
+				String snapshot = state();
+				for (Client client : clients) {
+	                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
+				}
+				Thread.sleep(250);
+				
 			}
 			//while race not finished, wait
 			endRace();
@@ -216,15 +228,21 @@ public class Server {
 		
 		synchronized void join(Client client) {
             clients.add(client);
+            clientCount.increment();
             client.outbox.add(state()); // Initial snapshot precedes later updates.
         }
 
         synchronized void leave(Client client) {
             clients.remove(client);
+            clientCount.decrement();
         }
         
         //TODO:
         private String state() {
+        	
+        	//currentPhase
+        	//horse positions
+        	
         	
         }
 		
@@ -234,8 +252,10 @@ public class Server {
         private final Socket socket;
         private final ServerRoom room;
         private final BlockingQueue<String> outbox = new LinkedBlockingQueue<>();
+        private final int id;
 
         Client(Socket socket, ServerRoom room) {
+        	this.id = ID_GENERATOR.incrementAndGet();
             this.socket = socket;
             this.room = room;
         }
