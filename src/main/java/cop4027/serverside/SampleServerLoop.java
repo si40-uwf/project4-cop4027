@@ -1,6 +1,15 @@
 package cop4027.serverside;
 
 public class SampleServerLoop {
+	
+	/*
+	 * variables to track:
+	 * 
+	 * # of clients connected
+	 * countdown
+	 * horseposition
+	 * client ids - horse id
+	 */
 
 	public static void main(String[] args) {
 		// TODO Auto-generated method stub
@@ -12,7 +21,9 @@ public class SampleServerLoop {
 		
 		//Selection event is initialized
 		selection = new SelectionEvent();
-		selection.setClientHorse(25, 1);
+		for (int i = 0; i < 6; i++) {
+			selection.setClientHorse(i, i);
+		}
 		selection.countDown();
 		
 		//all players to make selections during countdown
