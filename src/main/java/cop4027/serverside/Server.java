@@ -33,20 +33,20 @@ public class Server {
 		private int winningClient;
 		private final List<Client> clients = new ArrayList<>();
 		
-		public ServerRoom() {
+		public ServerRoom() throws InterruptedException {
 			//set up horses
 			horses = new AtomicInteger[6];
 			Arrays.setAll(horses, i -> new AtomicInteger(-1));
 			
 			//initialize variables
 			currentPhase = Phase.WAITING;
-			initializeRaceEvent();
 			winningHorse = -1;
 			elapsedTime = -1;
 			winningClient = -1;
-			counter = new SafeCounter();
+			this.counter = new SafeCounter();
 			clientCount = new SafeCounter();
 			clientCount.setValue(0);
+			initializeRaceEvent();
 			
 			String snapshot = state();
 			for (Client client : clients) {
@@ -73,6 +73,9 @@ public class Server {
 				return; //TODO: some signifier that change failed
 				
 			}
+			
+			String horseUpdate;
+			
 			if(horses[horseNumber].compareAndSet(-1, clientNumber)) {
 				//check to see if client already is in other spaces
 				for (int i = 0; i < 6; i++) {
@@ -83,9 +86,20 @@ public class Server {
 						horses[i].set(-1);
 						race.setClient(-1, i);
 					}
+					
 				}
 				race.setClient(clientNumber, horseNumber);
-			}	
+				horseUpdate = "HORSE_SELECTED " + (horseNumber + 1);
+			} else {
+				horseUpdate = "SELECTION_REJECTED";
+			}
+			
+			for (Client client: clients) {
+				if (client.getID() == clientNumber) {
+					client.outbox.add(horseUpdate);
+				}
+			}
+			
 			String snapshot = state();
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
@@ -111,7 +125,7 @@ public class Server {
             }
 		}
 		
-		public void countDown() {
+		public void countDown() throws InterruptedException {
 			while (counter.value() > 0) {
 				try {
 					Thread.sleep(1000);
@@ -179,6 +193,8 @@ public class Server {
 			winningClient = race.getWinningClient();
 			elapsedTime = race.getElapsedTime();
 			String snapshot = state();
+			snapshot += "RACE_FINISHED " + winningHorse + "\n";
+			snapshot += "ELAPSED_TIME " + elapsedTime + "\n";
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
             }
@@ -225,6 +241,8 @@ public class Server {
 		synchronized void join(Client client) {
             clients.add(client);
             clientCount.increment();
+            String clientAssign = "CONNECTED " + client.getID();
+            client.outbox.add(clientAssign);
             client.outbox.add(state()); // Initial snapshot precedes later updates.
         }
 
@@ -235,13 +253,20 @@ public class Server {
         
         //TODO:
         private String state() {
+        	String count = "COUNTDOWN " + counter.value() + "\n";
+        	String phase = "PHASE " + currentPhase.toString() + "\n";
+        	String positions = race.getPositions();
+        	String owners = "";
         	
-        	//currentPhase
-        	//horse positions
-        	return "Placeholder";
+        	for (int i = 0; i < 6; i++) {
+        		if (getClientOfHorse(i) != -1) {
+        			owners += "HORSE_OWNER " + (i + 1) + " ";
+        			owners += getClientOfHorse(i) + "\n";
+        		}
+        	}
         	
+        	return count + phase + positions + owners;
         }
-		
 	}
 	
 	static final class Client {
@@ -255,8 +280,10 @@ public class Server {
             this.socket = socket;
             this.room = room;
         }
+        
+        int getID() { return id; }
 
-        void handle() {
+        void handle() throws InterruptedException {
             Thread sender = new Thread(this::sendUpdates, "counter-sender");
             try (socket;
                  var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), UTF_8))) {
@@ -264,7 +291,7 @@ public class Server {
                 sender.start();
                 String command;
                 while ((command = in.readLine()) != null) {
-                    executeCommand(command);
+                	executeCommand(command);
                 }
             } catch (IOException exception) {
                 System.out.println("Client disconnected: " + exception.getMessage());
@@ -292,17 +319,38 @@ public class Server {
             }
         }
         
-        private void executeCommand(String command) {
-//        	switch(command) {
-//        		case "ADD" -> room.addOne();
-//        		case "RESET" -> room.reset();
-//        		case "QUIT" -> { return; }
-//        		default -> outbox.add("ERROR");        	
-//        	}
+        private void executeCommand(String command) throws InterruptedException {
+        	System.out.println(command);
+        	String[] parts = command.split(" ");
+        	System.out.println(parts);
+        	
+        	
+        	switch(parts[0]) {
+        		case "SELECT_HORSE":
+        			int clientNum = Integer.parseInt(parts[1]);
+        			int horseNum = Integer.parseInt(parts[2]) - 1;
+        			room.setClientHorse(clientNum, horseNum);
+        			break;
+        		case "START_RACE":
+        			room.startRace();
+        			break;
+        		case "NEW_RACE":
+        			room.requestNewRace();
+        			break;
+        		case "QUIT":
+        			return; 
+        		case "CONNECT":
+        			if (room.clientCount.value() == 1) {
+        				room.runLoop();
+        			}
+        			break;
+        		default:
+        			outbox.add("ERROR: " + command);        	
+        	}
         }
 	}
 
-	public static void main(String[] args) throws IOException{
+	public static void main(String[] args) throws IOException, InterruptedException{
 		int port = args.length == 0 ? 55002 : Integer.parseInt(args[0]);
         ServerRoom room = new ServerRoom();
         try (ServerSocket server = new ServerSocket(port)) {
@@ -311,11 +359,17 @@ public class Server {
             while (true) {
                 Socket socket = server.accept();
                 Client client = new Client(socket, room);
-                Thread handler = new Thread(client::handle, "counter-handler");
+                Thread handler = new Thread(() -> {
+					try {
+						client.handle();
+					} catch (InterruptedException e) {
+						// TODO Auto-generated catch block
+						e.printStackTrace();
+					}
+				}, "counter-handler");
                 handler.start();
             }
-        }
-
+        } 
 	}
 
 }

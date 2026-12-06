@@ -14,6 +14,7 @@ public class SafeCounter {
     
     public synchronized void increment() {
     	value++;
+    	notifyAll();
     }
 
     public synchronized int value() {
