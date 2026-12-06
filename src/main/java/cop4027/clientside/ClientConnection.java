@@ -12,7 +12,7 @@ public class ClientConnection {
 	private Socket socket;
 	private BufferedReader input;
 	private PrintWriter output;
-	private boolean connected = false;
+	private volatile boolean connected = false;
 	
 	public boolean connect(String host, int port) {
 		try {
@@ -30,9 +30,14 @@ public class ClientConnection {
 		}
 	}
 	
-	public void sendMessage(String message) {
+	public synchronized void sendMessage(String message) {
 		if (connected && output != null) {
 			output.println(message);
+			
+			if (output.checkError()) {
+				System.out.println("Error sending message.");
+				connected = false;
+			}
 		}
 	}
 	
@@ -53,14 +58,17 @@ public class ClientConnection {
 		return null;
 	}
 	
-	public void startListening(Consumer<String> messageHandler) {
+	public void startListening(Consumer<String> messageHandler, Runnable disconnectHandler) {
 		Thread listenerThread = new Thread(() -> { 
 			String message;
-			
-			while (connected && (message = receiveMessage()) != null) {
-				messageHandler.accept(message);
+			try {
+				while (connected && (message = receiveMessage()) != null) {
+					messageHandler.accept(message);
+				}
+			} finally {
+				connected = false;
+				disconnectHandler.run();
 			}
-			connected = false;
 		});
 		
 		listenerThread.setDaemon(true);
@@ -68,17 +76,9 @@ public class ClientConnection {
 	}
 	
 	public void disconnect() {
+		connected = false;
+		
 		try {
-			connected = false;
-			
-			if (input != null) {
-				input.close();
-			}
-			
-			if(output != null) {
-				output.close();
-			}
-			
 			if (socket != null && !socket.isClosed()) {
 				socket.close();
 			}
