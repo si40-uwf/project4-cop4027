@@ -424,8 +424,8 @@ public class Server {
 				    newRaceThread.start();
 				    break;
 
-        		case "QUIT":
-        			return; 
+				case "QUIT":
+				    return;
 
 				case "CONNECT":
 				    if (room.clientCount.value() == 1) {
@@ -436,14 +436,14 @@ public class Server {
 				                Thread.currentThread().interrupt();
 				            }
 				        });
-				
+
 				        raceThread.setDaemon(true);
 				        raceThread.start();
 				    }
 				    break;
 
-        		default:
-        			outbox.add("ERROR: " + command);        	
+				default:
+				    outbox.add("ERROR: " + command);        	
         	}
         }
 	}
