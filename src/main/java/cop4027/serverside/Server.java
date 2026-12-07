@@ -24,6 +24,8 @@ public class Server {
 	static final class ServerRoom{
 		private enum Phase {WAITING, RUNNING, FINISHED};
 		private Phase currentPhase;
+		private int roundId;
+		private int revision;
 		private final AtomicInteger[] horses;
 		private SafeCounter counter;
 		private SafeCounter clientCount;
@@ -149,7 +151,7 @@ public class Server {
 		
 
 		public void countDown() throws InterruptedException {
-		    while (counter.value() > 0) {
+			while (counter.value() > 0 && clientCount.value() > 0) {
 		        Thread.sleep(1000);
 		        counter.decrement();
 		
@@ -161,7 +163,9 @@ public class Server {
 		        }
 		    }
 		
-		    beginRace();
+			if (clientCount.value() > 0 && currentPhase == Phase.WAITING) {
+			    beginRace();
+			}
 		}
 
 		
@@ -202,6 +206,9 @@ public class Server {
 		    beginRace();
 		}
 		
+		synchronized boolean isCurrentRound(int requestedRoundId) {
+		    return requestedRoundId == roundId;
+		}
 		//TODO: while race running, send packets to clients
 		
 		public void endRace() {
@@ -221,8 +228,6 @@ public class Server {
 			winningClient = race.getWinningClient();
 			elapsedTime = race.getElapsedTime();
 			String snapshot = state();
-			snapshot += "RACE_FINISHED " + winningHorse + "\n";
-			snapshot += "ELAPSED_TIME " + elapsedTime + "\n";
 			for (Client client : clients) {
                 client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
             }
@@ -234,6 +239,12 @@ public class Server {
 		    }
 
 		    synchronized (this) {
+		    	if (currentPhase != Phase.FINISHED) {
+		    	    return;
+		    	}
+
+		    	roundId++;
+		    	revision = 0;
 		        currentPhase = Phase.WAITING;
 
 		        // Release all horses.
@@ -269,6 +280,10 @@ public class Server {
 			counter.setValue(20);
 			countDown();
 			
+			if (currentPhase != Phase.RUNNING) {
+			    return;
+			}
+			
 			// RUNNING
 			while (race.getWinningHorse() == -1) {
 				String snapshot = state();
@@ -278,11 +293,9 @@ public class Server {
 				Thread.sleep(250);
 				
 			}
-			//while race not finished, wait
-			endRace();
-			
-			//FINISHED
+			// FINISHED
 			updateResults();
+			endRace();
 		}
 		
 		/* CLIENT CONNECTION */
@@ -319,26 +332,53 @@ public class Server {
 
         
         //TODO:
-        private String state() {
-        	String count = "COUNTDOWN " + counter.value() + "\n";
-        	String phase = "PHASE " + currentPhase.toString() + "\n";
-        	String positions = race.getPositions();
-        	String owners = "";
-        	
-        	for (int i = 0; i < 6; i++) {
-        	    int owner = getClientOfHorse(i);
+		private synchronized String state() {
+		    StringBuilder snapshot = new StringBuilder();
 
-        	    owners += "HORSE_OWNER " + (i + 1) + " ";
+		    snapshot.append("SNAPSHOT_BEGIN ")
+		            .append(roundId)
+		            .append(" ")
+		            .append(++revision)
+		            .append("\n");
 
-        	    if (owner == -1) {
-        	        owners += "Available\n";
-        	    } else {
-        	        owners += owner + "\n";
-        	    }
-        	}
-        	
-        	return count + phase + positions + owners;
-        }
+		    snapshot.append("COUNTDOWN ")
+		            .append(counter.value())
+		            .append("\n");
+
+		    snapshot.append("PHASE ")
+		            .append(currentPhase.toString())
+		            .append("\n");
+		    
+		    if (currentPhase == Phase.FINISHED) {
+		        snapshot.append("RACE_FINISHED ")
+		                .append(winningHorse)
+		                .append("\n");
+
+		        snapshot.append("ELAPSED_TIME ")
+		                .append(elapsedTime)
+		                .append("\n");
+		    }
+
+		    snapshot.append(race.getPositions());
+
+		    for (int i = 0; i < 6; i++) {
+		        int owner = getClientOfHorse(i);
+
+		        snapshot.append("HORSE_OWNER ")
+		                .append(i + 1)
+		                .append(" ");
+
+		        if (owner == -1) {
+		            snapshot.append("Available\n");
+		        } else {
+		            snapshot.append(owner).append("\n");
+		        }
+		    }
+
+		    snapshot.append("SNAPSHOT_END\n");
+
+		    return snapshot.toString();
+		}
 	}
 	
 	static final class Client {
@@ -398,31 +438,80 @@ public class Server {
         	
         	
         	switch(parts[0]) {
-        		case "SELECT_HORSE":
-        			int clientNum = Integer.parseInt(parts[1]);
-        			int horseNum = Integer.parseInt(parts[2]) - 1;
-        			room.setClientHorse(clientNum, horseNum);
-        			break;
-        		case "WATCH_ONLY":
-        		    int watcherID = Integer.parseInt(parts[1]);
-        		    room.deselectHorse(watcherID);
-        		    break;
-        		case "START_RACE":
-        			room.startRace();
-        			break;
+	        	case "SELECT_HORSE":
+	        	    if (parts.length != 4) {
+	        	        outbox.add("ERROR: Invalid SELECT_HORSE command");
+	        	        break;
+	        	    }
+	
+	        	    int requestedRoundId = Integer.parseInt(parts[1]);
+	
+	        	    if (!room.isCurrentRound(requestedRoundId)) {
+	        	        outbox.add("ERROR: STALE_ROUND");
+	        	        break;
+	        	    }
+	
+	        	    int clientNum = Integer.parseInt(parts[2]);
+	        	    int horseNum = Integer.parseInt(parts[3]) - 1;
+	        	    room.setClientHorse(clientNum, horseNum);
+	        	    break;
+	        	case "WATCH_ONLY":
+	        	    if (parts.length != 3) {
+	        	        outbox.add("ERROR: Invalid WATCH_ONLY command");
+	        	        break;
+	        	    }
 
-				case "NEW_RACE":
-				    Thread newRaceThread = new Thread(() -> {
-				        try {
-				            room.requestNewRace();
-				        } catch (InterruptedException e) {
-				            Thread.currentThread().interrupt();
-				        }
-				    });
-				
-				    newRaceThread.setDaemon(true);
-				    newRaceThread.start();
-				    break;
+	        	    int watchRoundId = Integer.parseInt(parts[1]);
+
+	        	    if (!room.isCurrentRound(watchRoundId)) {
+	        	        outbox.add("ERROR: STALE_ROUND");
+	        	        break;
+	        	    }
+
+	        	    int watcherID = Integer.parseInt(parts[2]);
+	        	    room.deselectHorse(watcherID);
+	        	    break;
+	        	    
+	        	case "START_RACE":
+	        	    if (parts.length != 2) {
+	        	        outbox.add("ERROR: Invalid START_RACE command");
+	        	        break;
+	        	    }
+
+	        	    int startRoundId = Integer.parseInt(parts[1]);
+
+	        	    if (!room.isCurrentRound(startRoundId)) {
+	        	        outbox.add("ERROR: STALE_ROUND");
+	        	        break;
+	        	    }
+
+	        	    room.startRace();
+	        	    break;
+
+	        	case "NEW_RACE":
+	        	    if (parts.length != 2) {
+	        	        outbox.add("ERROR: Invalid NEW_RACE command");
+	        	        break;
+	        	    }
+
+	        	    int newRaceRoundId = Integer.parseInt(parts[1]);
+
+	        	    if (!room.isCurrentRound(newRaceRoundId)) {
+	        	        outbox.add("ERROR: STALE_ROUND");
+	        	        break;
+	        	    }
+
+	        	    Thread newRaceThread = new Thread(() -> {
+	        	        try {
+	        	            room.requestNewRace();
+	        	        } catch (InterruptedException e) {
+	        	            Thread.currentThread().interrupt();
+	        	        }
+	        	    });
+
+	        	    newRaceThread.setDaemon(true);
+	        	    newRaceThread.start();
+	        	    break;
 
 				case "QUIT":
 				    return;

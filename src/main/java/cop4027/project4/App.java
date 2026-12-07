@@ -30,8 +30,14 @@ public class App extends Application {
 	private Label clientId;
 	private int clientNumber = -1;
 	
-	private int currentRound = 1;
+	private int currentRound = -1;
 	private String currentPhase = "WAITING";
+	private int currentRevision = 0;
+	private int popupShownRound = -1;
+	
+	private int snapshotRound = -1;
+	private int snapshotRevision = -1;
+	private StringBuilder snapshotBuffer = null;
 	
 	private Label[] horseIcons = new Label[6];
 	private Label[] horseOwners = new Label[6];
@@ -199,7 +205,7 @@ public class App extends Application {
             selectedHorse[0] = -1;
             selectionLabel.setText("Your Selection: Watching Only");
 
-            clientConnection.sendMessage("WATCH_ONLY " + clientNumber);
+            clientConnection.sendMessage("WATCH_ONLY " + currentRound + " " + clientNumber);
         });
         
         selectHorse.setOnAction(event -> {
@@ -216,7 +222,7 @@ public class App extends Application {
         	Optional<Integer> result = dialog.showAndWait();
 
         	result.ifPresent(horseNumber -> {
-        	    String message = "SELECT_HORSE " + clientNumber + " " + horseNumber;
+        		String message = "SELECT_HORSE " + currentRound + " " + clientNumber + " " + horseNumber;
         	    System.out.println(message);
         	    clientConnection.sendMessage(message);
         	});
@@ -229,7 +235,7 @@ public class App extends Application {
 //   		alert.setHeaderText("Server Connection Required");
 //        	alert.setContentText("The start request will be sent to the server once connected.");
 //        	alert.showAndWait();
-        	clientConnection.sendMessage("START_RACE");
+        	clientConnection.sendMessage("START_RACE " + currentRound);
         });
         
         newRace.setOnAction(event -> {
@@ -245,7 +251,7 @@ public class App extends Application {
 //        	alert.setHeaderText("Server Connection Required");
 //        	alert.setContentText("A new race will be requested from the server once connected.");
 //        	alert.showAndWait();
-        	clientConnection.sendMessage("NEW_RACE");
+        	clientConnection.sendMessage("NEW_RACE " + currentRound);
         });
         
         Scene scene = new Scene(root, 1000, 700);
@@ -309,6 +315,43 @@ public class App extends Application {
     	
     	String[] parts = message.split(" ");
     	
+    	if (parts[0].equals("SNAPSHOT_BEGIN")) {
+    	    snapshotRound = Integer.parseInt(parts[1]);
+    	    snapshotRevision = Integer.parseInt(parts[2]);
+    	    snapshotBuffer = new StringBuilder();
+    	    return;
+    	}
+
+    	if (parts[0].equals("SNAPSHOT_END")) {
+    	    if (snapshotBuffer == null) {
+    	        return;
+    	    }
+
+    	    String[] snapshotLines = snapshotBuffer.toString().split("\\R");
+    	    snapshotBuffer = null;
+
+    	    if (snapshotRound > currentRound ||
+    	        (snapshotRound == currentRound && snapshotRevision > currentRevision)) {
+
+    	        currentRound = snapshotRound;
+    	        currentRevision = snapshotRevision;
+    	        roundLabel.setText("Round: " + currentRound);
+
+    	        for (String line : snapshotLines) {
+    	            if (!line.isBlank()) {
+    	                handleServerMessag(line);
+    	            }
+    	        }
+    	    }
+
+    	    return;
+    	}
+
+    	if (snapshotBuffer != null) {
+    	    snapshotBuffer.append(message).append("\n");
+    	    return;
+    	}
+    	
     	switch (parts[0]) {
 	    	case "CONNECTED":
 	    		clientNumber = Integer.parseInt(parts[1]);
@@ -365,17 +408,19 @@ public class App extends Application {
 	    		break;
 	    		
 	    	case "ELAPSED_TIME":
-	    		long elapsedMillis = Long.parseLong(parts[1]);
-	    		double elapsedSeconds = elapsedMillis / 1000.0;
-	    		
-	    		Platform.runLater(() -> {
-	    			Alert raceAlert = new Alert(Alert.AlertType.INFORMATION);
-	    			raceAlert.setTitle("Race Finished");
-	    			raceAlert.setHeaderText(winnerLabel.getText());
-	    			raceAlert.setContentText(String.format("Race time: %.2f seconds", elapsedSeconds));
-	    			raceAlert.showAndWait();
-	    		});
-	    		break;
+	    	    long elapsedMillis = Long.parseLong(parts[1]);
+	    	    double elapsedSeconds = elapsedMillis / 1000.0;
+
+	    	    if (popupShownRound != currentRound) {
+	    	        popupShownRound = currentRound;
+
+	    	        Alert raceAlert = new Alert(Alert.AlertType.INFORMATION);
+	    	        raceAlert.setTitle("Race Finished");
+	    	        raceAlert.setHeaderText(winnerLabel.getText());
+	    	        raceAlert.setContentText(String.format("Race time: %.2f seconds", elapsedSeconds));
+	    	        raceAlert.show();
+	    	    }
+	    	    break;
 	    		
 	    	case "HORSE_OWNER": {
 	    		if (parts.length < 3) {
