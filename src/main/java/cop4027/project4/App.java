@@ -133,7 +133,8 @@ public class App extends Application {
         		    "-fx-border-radius: 8;"
         		);
         	
-        	Label horse = new Label("🏇");
+        	Label horse = new Label("♞");
+        	horse.setStyle("-fx-font-size: 30px; -fx-text-fill: #111111;");
         	horse.setStyle("-fx-font-size: 22px;");
         	horse.setLayoutX(5);
         	horse.setLayoutY(10);
@@ -195,8 +196,10 @@ public class App extends Application {
         root.setBottom(bottom);
         
         watch.setOnAction(event -> {
-        	selectedHorse[0] = -1;
-        	selectionLabel.setText("Your Selection: Watching Only");
+            selectedHorse[0] = -1;
+            selectionLabel.setText("Your Selection: Watching Only");
+
+            clientConnection.sendMessage("WATCH_ONLY " + clientNumber);
         });
         
         selectHorse.setOnAction(event -> {
@@ -213,11 +216,9 @@ public class App extends Application {
         	Optional<Integer> result = dialog.showAndWait();
 
         	result.ifPresent(horseNumber -> {
-        		selectedHorse[0] = horseNumber;
-        		selectionLabel.setText("Your Selection: Horse " + horseNumber);
-        		String message = "SELECT_HORSE " + clientNumber + " " + horseNumber;
-        		System.out.println(message);
-        		clientConnection.sendMessage(message);
+        	    String message = "SELECT_HORSE " + clientNumber + " " + horseNumber;
+        	    System.out.println(message);
+        	    clientConnection.sendMessage(message);
         	});
         });
         
@@ -276,11 +277,18 @@ public class App extends Application {
     	horse.setLayoutX(position);
     }
     
-    private void moveHorse(int horseNumber, double position) {
-    	if (horseNumber >= 1 && horseNumber <= 6) {
-    		horseIcons[horseNumber - 1].setLayoutX(position);
-    	}
-    }
+
+	private void moveHorse(int horseNumber, double position) {
+	    if (horseNumber >= 1 && horseNumber <= 6) {
+	        double startX = 5;
+	        double finishX = 600;
+	
+	        double horseX = startX + (position / 100.0) * (finishX - startX);
+	
+	        horseIcons[horseNumber - 1].setLayoutX(horseX);
+	    }
+	}
+
     
     private void updateHorseOwner(Label ownerLabel, String owner) {
     	ownerLabel.setText(owner);
@@ -310,20 +318,21 @@ public class App extends Application {
 	    		
 	    	case "HORSE_SELECTED":
 	    		int selected = Integer.parseInt(parts[1]);
+	    		System.out.println("Server confirmed selection: " + selected);
 	    		updateSelectionDisplay(selectionLabel, selected);
 	    		System.out.println("Selected Horse: " + selected);
 	    		break;
 	    		
 	    	case "SELECTION_REJECTED":
-	    		System.out.println("Horse selection rejected: " + parts[1]);
-	    		
-	    		Alert rejectionAlert = new Alert(Alert.AlertType.WARNING);
-	    		rejectionAlert.setTitle("Horse selection rejected");
-	    		rejectionAlert.setHeaderText("That horse is unavailable");
-	    		rejectionAlert.setContentText("Please choose another horse.");
-	    		rejectionAlert.show();
-	    		
-	    		break;
+	    	    Alert rejectionAlert = new Alert(Alert.AlertType.WARNING);
+	    	    rejectionAlert.setTitle("Horse Unavailable");
+	    	    rejectionAlert.setHeaderText("That horse is already taken!");
+	    	    rejectionAlert.setContentText(
+	    	        "Another player has already selected this horse.\n\n"
+	    	        + "Please choose a different horse."
+	    	    );
+	    	    rejectionAlert.show();
+	    	    break;
 	    		
 	    	case "COUNTDOWN":
 	    		int seconds = Integer.parseInt(parts[1]);
@@ -331,9 +340,16 @@ public class App extends Application {
 	    		break;
 	    		
 	    	case "PHASE":
-	    		currentPhase = parts[1];
-	    		phaseLabel.setText("Phase: " + currentPhase);
-	    		break;
+	    	    currentPhase = parts[1];
+	    	    phaseLabel.setText("Phase: " + currentPhase);
+
+	    	    if (currentPhase.equals("RUNNING")) {
+	    	        timerLabel.setText("Race in Progress!");
+	    	    } else if (currentPhase.equals("FINISHED")) {
+	    	        timerLabel.setText("Race Finished!");
+	    	    }
+
+	    	    break;
 	    		
 	    	case "HORSE_POSITION": {
 	    		int horseNumber = Integer.parseInt(parts[1]);
@@ -348,11 +364,30 @@ public class App extends Application {
 	    		winnerLabel.setText("Winner: Horse " + winner);
 	    		break;
 	    		
+	    	case "ELAPSED_TIME":
+	    		long elapsedMillis = Long.parseLong(parts[1]);
+	    		double elapsedSeconds = elapsedMillis / 1000.0;
+	    		
+	    		Platform.runLater(() -> {
+	    			Alert raceAlert = new Alert(Alert.AlertType.INFORMATION);
+	    			raceAlert.setTitle("Race Finished");
+	    			raceAlert.setHeaderText(winnerLabel.getText());
+	    			raceAlert.setContentText(String.format("Race time: %.2f seconds", elapsedSeconds));
+	    			raceAlert.showAndWait();
+	    		});
+	    		break;
+	    		
 	    	case "HORSE_OWNER": {
+	    		if (parts.length < 3) {
+	    			System.out.println("Invalid HORSE_OWNER message: " + message);
+	    			break;
+	    		}
+	    		
 	    		int horseNumber = Integer.parseInt(parts[1]);
 	    		String owner = parts[2];
+	    		
 	    		if (horseNumber >= 1 && horseNumber <= 6) {
-	    			updateHorseOwner(horseOwners[horseNumber -1], owner);
+	    			updateHorseOwner(horseOwners[horseNumber - 1], owner);
 	    		}
 	    		break;
 	    	}

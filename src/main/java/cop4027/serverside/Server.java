@@ -68,87 +68,120 @@ public class Server {
 		 * getClient(int) retrieves client for the horse
 		 */
 		
-		public void setClientHorse(int clientNumber, int horseNumber) {
-			if (currentPhase != Phase.WAITING) { 
-				return; //TODO: some signifier that change failed
-				
-			}
-			
-			String horseUpdate;
-			
-			if(horses[horseNumber].compareAndSet(-1, clientNumber)) {
-				//check to see if client already is in other spaces
-				for (int i = 0; i < 6; i++) {
-					if (i == horseNumber) {
-						continue;
-					}
-					if (horses[i].get() == clientNumber) {
-						horses[i].set(-1);
-						race.setClient(-1, i);
-					}
-					
-				}
-				race.setClient(clientNumber, horseNumber);
-				horseUpdate = "HORSE_SELECTED " + (horseNumber + 1);
-			} else {
-				horseUpdate = "SELECTION_REJECTED";
-			}
-			
-			for (Client client: clients) {
-				if (client.getID() == clientNumber) {
-					client.outbox.add(horseUpdate);
-				}
-			}
-			
-			String snapshot = state();
-			for (Client client : clients) {
-                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
-            }
+
+		public synchronized void setClientHorse(int clientNumber, int horseNumber) {
+		    if (currentPhase != Phase.WAITING) {
+		        return;
+		    }
+		
+		    if (horseNumber < 0 || horseNumber >= 6) {
+		        return;
+		    }
+		
+		    // Check whether another player owns the requested horse.
+		    int currentOwner = horses[horseNumber].get();
+		
+		    if (currentOwner != -1 && currentOwner != clientNumber) {
+		        for (Client client : clients) {
+		            if (client.getID() == clientNumber) {
+		                client.outbox.add("SELECTION_REJECTED");
+		            }
+		        }
+		        return;
+		    }
+		
+		    // Release this player's previous horse.
+		    for (int i = 0; i < 6; i++) {
+		        if (i != horseNumber && horses[i].get() == clientNumber) {
+		            horses[i].set(-1);
+		            race.setClient(-1, i);
+		        }
+		    }
+		
+		    // Assign the requested horse.
+		    horses[horseNumber].set(clientNumber);
+		    race.setClient(clientNumber, horseNumber);
+		
+		    // Confirm selection.
+		    for (Client client : clients) {
+		        if (client.getID() == clientNumber) {
+		            client.outbox.add("HORSE_SELECTED " + (horseNumber + 1));
+		        }
+		    }
+		
+		    // Broadcast updated ownership.
+		    String snapshot = state();
+		    for (Client client : clients) {
+		        client.outbox.add(snapshot);
+		    }
 		}
+
 		
 		public int getClientOfHorse(int horseNumber) { 
 			return horses[horseNumber].get(); 
 		}
 		
-		public void deselectHorse(int clientNumber, int horseNumber) {
-			if(currentPhase != Phase.WAITING) {
-				return;
-			}
-			for (int i = 0; i < 6; i++) {
-				if (horses[i].get() == clientNumber) {
-					horses[i].set(-1);
-				}
-			}
-			String snapshot = state();
-			for (Client client : clients) {
-                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
-            }
-		}
+
+		public synchronized void deselectHorse(int clientNumber) {
+		    if (currentPhase != Phase.WAITING) {
+		        return;
+		    }
 		
+		    for (int i = 0; i < 6; i++) {
+		        if (horses[i].get() == clientNumber) {
+		            horses[i].set(-1);
+		            race.setClient(-1, i);
+		        }
+		    }
+		
+		    for (Client client : clients) {
+		        if (client.getID() == clientNumber) {
+		            client.outbox.add("HORSE_SELECTED -1");
+		        }
+		    }
+		
+		    String snapshot = state();
+		    for (Client client : clients) {
+		        client.outbox.add(snapshot);
+		    }
+		}
+
+		
+
 		public void countDown() throws InterruptedException {
-			while (counter.value() > 0) {
-				try {
-					Thread.sleep(1000);
-					counter.decrement();
-					System.out.println(counter);
-				} catch (InterruptedException e) {
-					// TODO Auto-generated catch block
-					e.printStackTrace();
-				}
-			}
-			currentPhase = Phase.RUNNING;
-			
-			//client snapshot?
-		}
+		    while (counter.value() > 0) {
+		        Thread.sleep(1000);
+		        counter.decrement();
 		
-		public void zeroCountDown() {
-			if (currentPhase != Phase.WAITING) { return; }
-			counter.setValue(0);
-			String snapshot = state();
-			for (Client client : clients) {
-                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
-            }
+		        System.out.println(counter);
+		
+		        String snapshot = state();
+		        for (Client client : clients) {
+		            client.outbox.add(snapshot);
+		        }
+		    }
+		
+		    beginRace();
 		}
+
+		
+
+		public synchronized void beginRace() {
+		    if (currentPhase != Phase.WAITING) {
+		        return;
+		    }
+		
+		    counter.setValue(0);
+		    currentPhase = Phase.RUNNING;
+		
+		    String snapshot = state();
+		    for (Client client : clients) {
+		        client.outbox.add(snapshot);
+		    }
+		
+		    race.start();
+		}
+
 		
 		/* END SELECTION PHASE   */
 		
@@ -166,12 +199,7 @@ public class Server {
 		}
 		
 		public void startRace() {
-			if (currentPhase != Phase.RUNNING) { return; }
-			race.start();
-			String snapshot = state();
-			for (Client client : clients) {
-                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
-            }
+		    beginRace();
 		}
 		
 		//TODO: while race running, send packets to clients
@@ -201,13 +229,35 @@ public class Server {
 		}
 		
 		public void requestNewRace() throws InterruptedException {
-			if (currentPhase != Phase.FINISHED) { return; }
-			currentPhase = Phase.WAITING;
-			String snapshot = state();
-			for (Client client : clients) {
-                client.outbox.add(snapshot); // Enqueue here; write to sockets elsewhere.
-            }
-			runLoop();
+		    if (currentPhase != Phase.FINISHED) {
+		        return;
+		    }
+
+		    synchronized (this) {
+		        currentPhase = Phase.WAITING;
+
+		        // Release all horses.
+		        for (int i = 0; i < 6; i++) {
+		            horses[i].set(-1);
+		        }
+
+		        // Reset previous results.
+		        winningHorse = -1;
+		        winningClient = -1;
+		        elapsedTime = -1;
+
+		        // Clear every client's selection.
+		        for (Client client : clients) {
+		            client.outbox.add("HORSE_SELECTED -1");
+		        }
+		    }
+		    
+		    String snapshot = state();
+		    for (Client client : clients) {
+		        client.outbox.add(snapshot);
+		    }
+
+		    runLoop();
 		}
 		
 		/* END FINISHED PHASE */
@@ -220,7 +270,6 @@ public class Server {
 			countDown();
 			
 			// RUNNING
-			startRace();
 			while (race.getWinningHorse() == -1) {
 				String snapshot = state();
 				for (Client client : clients) {
@@ -246,10 +295,28 @@ public class Server {
             client.outbox.add(state()); // Initial snapshot precedes later updates.
         }
 
-        synchronized void leave(Client client) {
-            clients.remove(client);
-            clientCount.decrement();
-        }
+
+		synchronized void leave(Client client) {
+		    clients.remove(client);
+		    clientCount.decrement();
+		
+		    // Release the disconnected client's horses.
+		    if (currentPhase == Phase.WAITING) {
+		        for (int i = 0; i < 6; i++) {
+		            if (horses[i].get() == client.getID()) {
+		                horses[i].set(-1);
+		                race.setClient(-1, i);
+		            }
+		        }
+		    }
+		
+		    // Broadcast updated ownership to remaining clients.
+		    String snapshot = state();
+		    for (Client remainingClient : clients) {
+		        remainingClient.outbox.add(snapshot);
+		    }
+		}
+
         
         //TODO:
         private String state() {
@@ -259,10 +326,15 @@ public class Server {
         	String owners = "";
         	
         	for (int i = 0; i < 6; i++) {
-        		if (getClientOfHorse(i) != -1) {
-        			owners += "HORSE_OWNER " + (i + 1) + " ";
-        			owners += getClientOfHorse(i) + "\n";
-        		}
+        	    int owner = getClientOfHorse(i);
+
+        	    owners += "HORSE_OWNER " + (i + 1) + " ";
+
+        	    if (owner == -1) {
+        	        owners += "Available\n";
+        	    } else {
+        	        owners += owner + "\n";
+        	    }
         	}
         	
         	return count + phase + positions + owners;
@@ -331,19 +403,45 @@ public class Server {
         			int horseNum = Integer.parseInt(parts[2]) - 1;
         			room.setClientHorse(clientNum, horseNum);
         			break;
+        		case "WATCH_ONLY":
+        		    int watcherID = Integer.parseInt(parts[1]);
+        		    room.deselectHorse(watcherID);
+        		    break;
         		case "START_RACE":
         			room.startRace();
         			break;
-        		case "NEW_RACE":
-        			room.requestNewRace();
-        			break;
+
+				case "NEW_RACE":
+				    Thread newRaceThread = new Thread(() -> {
+				        try {
+				            room.requestNewRace();
+				        } catch (InterruptedException e) {
+				            Thread.currentThread().interrupt();
+				        }
+				    });
+				
+				    newRaceThread.setDaemon(true);
+				    newRaceThread.start();
+				    break;
+
         		case "QUIT":
         			return; 
-        		case "CONNECT":
-        			if (room.clientCount.value() == 1) {
-        				room.runLoop();
-        			}
-        			break;
+
+				case "CONNECT":
+				    if (room.clientCount.value() == 1) {
+				        Thread raceThread = new Thread(() -> {
+				            try {
+				                room.runLoop();
+				            } catch (InterruptedException e) {
+				                Thread.currentThread().interrupt();
+				            }
+				        });
+				
+				        raceThread.setDaemon(true);
+				        raceThread.start();
+				    }
+				    break;
+
         		default:
         			outbox.add("ERROR: " + command);        	
         	}
