@@ -340,7 +340,7 @@ public class Server {
         		case "QUIT":
         			return; 
         		case "CONNECT":
-        			if (room.clientCount.value() == 1) {
+        			if (room.currentPhase.toString() == "WAITING" && room.clientCount.value() == 1) {
         				room.runLoop();
         			}
         			break;
